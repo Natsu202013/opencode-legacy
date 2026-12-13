@@ -1,8 +1,8 @@
 import { Script, constants } from "node:vm"
-import { registerHooks } from "node:module"
+import { createRequire, isBuiltin, registerHooks } from "node:module"
 import { statSync } from "node:fs"
 import path from "node:path"
-import { pathToFileURL } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 
 export async function importModule(specifier: string) {
   const imported = (await new Script(`import(${JSON.stringify(specifier)})`, {
@@ -21,14 +21,26 @@ export function resolveModule(specifier: string, directory: string) {
   // Node only accepts import.meta.resolve's parent URL behind an experimental
   // flag. Scope this synchronous resolution to the caller's package directory
   // through the supported resolver hook instead.
+  const parentURL = pathToFileURL(path.join(directory, "package.json")).href
+  const meta = import.meta as ImportMeta & { resolve?: unknown }
+  const nativeResolve = typeof meta.resolve === "function" ? (meta.resolve as (specifier: string) => string) : undefined
   const hook = registerHooks({
     resolve(specifier, context, nextResolve) {
-      return nextResolve(specifier, { ...context, parentURL: pathToFileURL(path.join(directory, "package.json")).href })
+      if (nativeResolve) return nextResolve(specifier, { ...context, parentURL })
+      // Single executable applications have no import.meta.resolve, so resolve
+      // through require instead while still honoring the import conditions.
+      return nextResolve(specifier, {
+        ...context,
+        parentURL,
+        conditions: [...context.conditions, "import", "default"],
+      })
     },
   })
   try {
     const resolve = (target: string) => {
-      const resolved = import.meta.resolve(path.isAbsolute(target) ? pathToFileURL(target).href : target)
+      const resolved = nativeResolve
+        ? nativeResolve(path.isAbsolute(target) ? pathToFileURL(target).href : target)
+        : resolveWithoutImportMeta(target, parentURL)
       if (resolved.startsWith("file:")) statSync(new URL(resolved))
       return resolved
     }
@@ -52,10 +64,16 @@ export function resolveModule(specifier: string, directory: string) {
   }
 }
 
+function resolveWithoutImportMeta(target: string, parentURL: string) {
+  const specifier = target.startsWith("file:") ? fileURLToPath(target) : target
+  const resolved = createRequire(parentURL).resolve(specifier)
+  return isBuiltin(resolved) ? resolved : pathToFileURL(resolved).href
+}
+
 function missing(error: unknown) {
   return (
     error instanceof Error &&
     "code" in error &&
-    ["ENOENT", "ENOTDIR", "ERR_MODULE_NOT_FOUND"].includes(String(error.code))
+    ["ENOENT", "ENOTDIR", "MODULE_NOT_FOUND", "ERR_MODULE_NOT_FOUND"].includes(String(error.code))
   )
 }

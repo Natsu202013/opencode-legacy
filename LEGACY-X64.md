@@ -112,6 +112,9 @@ before creating the GitHub release, then uploads the archive plus `SHA256SUMS`.
   HTTP API are unchanged.
 - **Separate service/DB name.** The build uses channel `legacy`, so it stores `opencode-legacy.db` and registers a
   `service-legacy.json`. It can coexist with an official OpenCode install without sharing a background service.
+- **Plugins resolve without `import.meta.resolve`.** Node single executable applications do not expose
+  `import.meta.resolve`, so the runtime resolves plugin entrypoints through `createRequire` with import conditions.
+  Local directories and npm packages with `exports` maps load the same way they do in the Bun build.
 - **Some upstream features that depend on Bun-only APIs may be unavailable.** The Node target is maintained upstream;
   this fork only changes the build selection and packaging.
 

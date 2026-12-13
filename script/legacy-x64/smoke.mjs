@@ -95,6 +95,7 @@ function execute(extra, options = {}) {
 }
 
 let server
+let pluginDir
 let failed = false
 const checks = []
 async function check(name, fn) {
@@ -174,6 +175,26 @@ async function startMock() {
   })
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve))
   const { port } = server.address()
+  // A local plugin with package exports exercises import.meta.resolve, which SEA builds omit.
+  pluginDir = path.join(root, "plugin")
+  fs.mkdirSync(pluginDir, { recursive: true })
+  fs.writeFileSync(
+    path.join(pluginDir, "package.json"),
+    JSON.stringify({ name: "legacy-smoke-plugin", type: "module", exports: { "./server": "./server.js" } }),
+  )
+  fs.writeFileSync(
+    path.join(pluginDir, "server.js"),
+    `import fs from "node:fs"
+import { fileURLToPath } from "node:url"
+
+export default {
+  id: "legacy-smoke-plugin",
+  async setup() {
+    fs.writeFileSync(fileURLToPath(new URL("./ready.txt", import.meta.url)), "PLUGIN-OK\\n")
+  },
+}
+`,
+  )
   const model = {
     name: "Legacy Test Model",
     capabilities: { tools: true, input: ["text"], output: ["text"] },
@@ -184,6 +205,7 @@ async function startMock() {
     path.join(config, "opencode.json"),
     JSON.stringify({
       update: "disable",
+      plugins: [pluginDir],
       model: "legacy/test-model",
       providers: {
         legacy: {
@@ -228,6 +250,8 @@ async function main() {
     if (!result.output.includes("FATTO-LEGACY")) throw new Error(`missing final answer: ${result.output}`)
     const written = fs.readFileSync(path.join(workspace, "from-write.txt"), "utf8")
     if (written !== "WRITE-OK\n") throw new Error(`unexpected file content: ${JSON.stringify(written)}`)
+    if (!fs.existsSync(path.join(pluginDir, "ready.txt")))
+      throw new Error("local plugin did not run its setup")
   })
 
   await check("agent loop: shell tool", async () => {
