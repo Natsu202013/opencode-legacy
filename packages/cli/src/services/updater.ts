@@ -196,6 +196,9 @@ const make = Effect.gen(function* () {
   const npm = prefixNpm ?? "npm"
 
   const readPolicy = Effect.fnUntraced(function* () {
+    // The legacy x86-64 build (Node SEA, for CPUs without SSE4.2 such as the Core 2 Duo) must never replace itself
+    // with an official release: those are Bun builds that require SSE4.2 and would crash on this hardware.
+    if (OPENCODE_CHANNEL === "legacy") return "disable"
     const values = yield* Effect.forEach(["config.json", "opencode.json", "opencode.jsonc"], (name) =>
       fs.readFileString(path.join(global.config, name)).pipe(
         Effect.map(decodePolicy),

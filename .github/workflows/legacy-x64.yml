@@ -1,0 +1,111 @@
+name: legacy-x64
+
+# Builds the Node SEA CLI for CPUs without SSE4.2 (Core 2 Duo / Merom), tests it under qemu -cpu core2duo, and publishes
+# a GitHub release. The official Bun artifacts cannot run on those CPUs: even bun-linux-x64-baseline requires SSE4.2.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version without the leading v (for example 2.5.1-legacy.1)"
+        required: true
+        type: string
+  push:
+    tags:
+      - "v*-legacy.*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: legacy-x64-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Bun and dependencies
+        uses: ./.github/actions/setup-bun
+
+      - name: Set up Node 26.4.0 (the SEA runtime)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26.4.0
+
+      - name: Install QEMU user emulation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user
+
+      - name: Resolve version and tag
+        id: version
+        shell: bash
+        run: |
+          if [ -n "${{ inputs.version }}" ]; then
+            VERSION="${{ inputs.version }}"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Building $VERSION"
+
+      - name: Build the legacy CLI
+        working-directory: packages/cli
+        env:
+          NODE_BIN: node
+          OPENCODE_TARGET: linux-x64
+          OPENCODE_VERSION: ${{ steps.version.outputs.version }}
+          OPENCODE_CHANNEL: legacy
+          OPENCODE_CLI_NAME: opencode
+        run: |
+          node --version
+          bun run build:node --skip-web-ui
+
+      - name: Stage the release archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/release
+          cp packages/cli/dist/node/cli-node-linux-x64/bin/opencode2-node dist/release/opencode
+          chmod 755 dist/release/opencode
+          cp LICENSE LEGACY-X64.md dist/release/
+          tar -C dist/release -czf dist/opencode-legacy-x64-linux-x86_64.tar.gz .
+          (cd dist && sha256sum opencode-legacy-x64-linux-x86_64.tar.gz > SHA256SUMS)
+          ls -lh dist/opencode-legacy-x64-linux-x86_64.tar.gz
+
+      - name: Verify on an emulated Core 2 Duo
+        env:
+          QEMU: qemu-x86_64
+          QEMU_CPU: core2duo
+        run: node script/legacy-x64/smoke.mjs --tui dist/release/opencode
+
+      - name: Smoke-test the published archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/unpack
+          tar -xzf dist/opencode-legacy-x64-linux-x86_64.tar.gz -C dist/unpack
+          QEMU_CPU=core2duo node script/legacy-x64/smoke.mjs dist/unpack/opencode
+          ./dist/unpack/opencode --version
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          FILES="dist/opencode-legacy-x64-linux-x86_64.tar.gz dist/SHA256SUMS packaging/install.sh packaging/arch/PKGBUILD"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" $FILES --clobber
+          else
+            gh release create "$TAG" $FILES \
+              --title "$TAG" \
+              --target "$GITHUB_SHA" \
+              --notes "Legacy x86-64 build (Node SEA) for CPUs without SSE4.2, such as the Intel Core 2 Duo. Verified under qemu-x86_64 -cpu core2duo. See LEGACY-X64.md."
+          fi

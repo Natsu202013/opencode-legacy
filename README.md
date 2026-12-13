@@ -62,6 +62,11 @@ nix run github:anomalyco/opencode  # Nix
 > [!TIP]
 > Remove versions older than 0.1.x before installing.
 
+> [!NOTE]
+> **Legacy x86-64 fork:** this repository also publishes a CLI build for CPUs without SSE4.2, such as the Intel Core 2
+> Duo. The official Bun binaries require SSE4.2 and crash with `Illegal instruction` on those machines. See
+> [`LEGACY-X64.md`](./LEGACY-X64.md) for the release archive, the Arch Linux PKGBUILD and the QEMU test procedure.
+
 ### Desktop App (BETA)
 
 OpenCode is also available as a desktop application. Download it from [opencode.ai/download](https://opencode.ai/download).

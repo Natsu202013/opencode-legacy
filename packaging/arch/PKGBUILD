@@ -1,0 +1,21 @@
+# Maintainer: legacy x86-64 fork
+pkgname=opencode-legacy-bin
+pkgver=2.5.1
+pkgrel=1
+_legacy=legacy.1
+pkgdesc="OpenCode CLI for x86-64 CPUs without SSE4.2 (Core 2 Duo and older); Node SEA build"
+arch=('x86_64')
+url="https://github.com/Natsu202013/opencode-legacy"
+license=('MIT')
+depends=('glibc' 'gcc-libs')
+provides=('opencode')
+conflicts=('opencode' 'opencode-bin' 'opencode-git' 'opencode-beta')
+options=('!strip')
+source=("opencode-legacy-x64-linux-x86_64.tar.gz::$url/releases/download/v${pkgver}-${_legacy}/opencode-legacy-x64-linux-x86_64.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  install -Dm755 "$srcdir/opencode" "$pkgdir/usr/bin/opencode"
+  install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 "$srcdir/LEGACY-X64.md" "$pkgdir/usr/share/doc/$pkgname/LEGACY-X64.md"
+}
