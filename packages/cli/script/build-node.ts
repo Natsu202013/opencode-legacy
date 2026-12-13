@@ -31,6 +31,11 @@ const bundleOnly = process.argv.includes("--bundle-only")
 const single = process.argv.includes("--single")
 const skipInstall = process.argv.includes("--skip-install")
 const skipWebUi = process.argv.includes("--skip-web-ui")
+// V8 code cache removes most of the parse/compile work from startup, which dominates cold starts on slow CPUs such
+// as the Core 2 Duo. Snapshots are much more invasive (they capture application state at build time), so they stay
+// opt-in and off by default.
+const useCodeCache = process.env.OPENCODE_SEA_CODE_CACHE === "1"
+const useSnapshot = process.env.OPENCODE_SEA_SNAPSHOT === "1"
 const appArchiveOnly = process.argv.includes("--app-archive-only")
 const highlights = Script.preview ? undefined : embed(process.env.OPENCODE_RELEASE_NOTES)
 const requestedArchive = process.env.OPENCODE_APP_ARCHIVE
@@ -130,8 +135,8 @@ for (const target of targets) {
     executable: await resolveTargetNode(target, builder),
     output: path.relative(dir, output),
     disableExperimentalSEAWarning: true,
-    useSnapshot: false,
-    useCodeCache: false,
+    useSnapshot,
+    useCodeCache,
     execArgv: nodeExecArgv,
     execArgvExtension: "none",
     assets: await seaAssetMap(),
